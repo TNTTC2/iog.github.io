@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101216">
+<title>打開 App｜捷徑產生器</title>
+<style>
+:root{color-scheme:dark;--bg:#101216;--panel:#191d24;--panel2:#202630;--line:#303844;--text:#f2f4f7;--muted:#9ca7b5;--accent:#78a9ff;--warn:#f1c36b;--good:#81d6a0}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(900px 500px at 10% -10%,#26364d 0%,transparent 60%),var(--bg);color:var(--text);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:28px 16px calc(28px + env(safe-area-inset-bottom))}
+main{width:min(100%,620px);margin:0 auto}
+header{margin:8px 0 22px}
+.kicker{font-size:12px;letter-spacing:.12em;color:var(--accent);font-weight:700;text-transform:uppercase}
+h1{font-size:clamp(26px,6vw,36px);line-height:1.15;margin:8px 0}
+.sub{color:var(--muted);margin:0;max-width:52ch}
+.panel{background:linear-gradient(180deg,#1c222b,#171b22);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 18px 60px #0005}
+.field{margin:0 0 18px}
+label{display:block;font-size:14px;font-weight:650;margin-bottom:7px}
+input{width:100%;border:1px solid #394555;background:#10151c;color:var(--text);border-radius:12px;padding:14px 13px;font:inherit;outline:none;min-height:50px}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #78a9ff22}
+.hint{font-size:12px;color:var(--muted);margin:6px 2px 0}
+button{width:100%;border:0;border-radius:13px;min-height:52px;background:var(--accent);color:#071322;font:700 16px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin-top:4px;cursor:pointer}
+button:active{transform:scale(.99)}
+.status{display:none;margin-top:14px;padding:12px 14px;border-radius:12px;background:#182820;border:1px solid #315b40;color:#bce9c9;font-size:13px}
+.status.error{display:block;background:#2b1b1b;border-color:#754040;color:#ffc4c4}
+.note{margin-top:18px;padding:15px 16px;border-radius:14px;background:#292318;border:1px solid #5e4b2b;color:#f3d79e;font-size:13px}
+.note strong{display:block;color:#ffdf9c;margin-bottom:4px}
+.info{margin:16px 2px 0;color:var(--muted);font-size:12px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#d7e5ff;overflow-wrap:anywhere}
+footer{margin:18px 4px 0;color:#768291;font-size:11px;text-align:center}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f2f4f8;--panel:#fff;--panel2:#f4f6fa;--line:#dce2eb;--text:#18202b;--muted:#637083;--accent:#2869d8}body{background:radial-gradient(900px 500px at 10% -10%,#dce8fb 0%,transparent 60%),var(--bg)}.panel{background:linear-gradient(180deg,#fff,#f8faff);box-shadow:0 18px 60px #25355012}input{background:#fff;border-color:#cbd4e1;color:#18202b}.note{background:#fff8e9;border-color:#ebd6a7;color:#6e5117}.note strong{color:#76520d}code{color:#234f9c}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="kicker">SHORTCUT BUILDER</div>
+    <h1>打開 App</h1>
+    <p class="sub">輸入應用程式的 Bundle ID，產生包含「打開 App」動作的未簽署捷徑檔。</p>
+  </header>
+  <section class="panel">
+    <div class="field">
+      <label for="bundle">Bundle ID</label>
+      <input id="bundle" type="text" value="com.apple.Preferences" placeholder="例如：com.apple.Preferences" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <p class="hint">預設為 iOS 設定：<code>com.apple.Preferences</code></p>
+    </div>
+    <div class="field">
+      <label for="appname">應用程式名稱（選填）</label>
+      <input id="appname" type="text" value="Settings" placeholder="例如：Settings" autocomplete="off">
+      <p class="hint">只用作捷徑動作中的顯示資料；真正開啟目標由 Bundle ID 決定。</p>
+    </div>
+    <div class="field">
+      <label for="shortcutname">下載檔案名稱</label>
+      <input id="shortcutname" type="text" value="打開App" placeholder="打開App">
+    </div>
+    <button id="generate" type="button">產生並下載 .shortcut</button>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div class="note">
+      <strong>簽署限制</strong>
+      這個 HTML 產生的是 Binary Plist 形式的捷徑內容，並非你上載檔案那種 Apple AEA1 簽署封裝。iOS 15 及更新版本通常會拒絕未簽署的捷徑檔，因此下載成功不代表可以直接匯入 Shortcuts。
+    </div>
+    <p class="info">本頁完全在瀏覽器本機運作；輸入的 Bundle ID 不會上傳。</p>
+  </section>
+  <footer>本工具只建立「打開 App」單一動作，不會安裝應用程式或確認該 Bundle ID 是否存在。</footer>
+</main>
+<script>
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const encoder = new TextEncoder();
+
+  function concat(parts) {
+    const size = parts.reduce((n, p) => n + p.length, 0);
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const part of parts) { out.set(part, at); at += part.length; }
+    return out;
+  }
+
+  function uintBytes(value, width) {
+    let n = BigInt(value);
+    const out = new Uint8Array(width);
+    for (let i = width - 1; i >= 0; i--) {
+      out[i] = Number(n & 255n);
+      n >>= 8n;
+    }
+    return out;
+  }
+
+  function intWidth(value) {
+    const n = BigInt(value);
+    if (n >= 0n && n <= 0xffn) return 1;
+    if (n >= 0n && n <= 0xffffn) return 2;
+    if (n >= 0n && n <= 0xffffffffn) return 4;
+    return 8;
+  }
+
+  function lengthPrefix(typeMarker, length) {
+    if (length < 15) return new Uint8Array([typeMarker | length]);
+    const width = intWidth(length);
+    const pow = Math.log2(width);
+    return concat([new Uint8Array([typeMarker | 0x0f, 0x10 | pow]), uintBytes(length, width)]);
+  }
+
+  function utf16be(str) {
+    const out = new Uint8Array(str.length * 2);
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      out[i * 2] = c >>> 8;
+      out[i * 2 + 1] = c & 255;
+    }
+    return out;
+  }
+
+  function encodeObject(value) {
+    if (typeof value === 'boolean') return new Uint8Array([value ? 0x09 : 0x08]);
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+      const width = intWidth(value);
+      return concat([new Uint8Array([0x10 | Math.log2(width)]), uintBytes(value, width)]);
+    }
+    if (typeof value === 'string') {
+      if (/^[\x00-\x7f]*$/.test(value)) {
+        const raw = encoder.encode(value);
+        return concat([lengthPrefix(0x50, raw.length), raw]);
+      }
+      const raw = utf16be(value);
+      return concat([lengthPrefix(0x60, value.length), raw]);
+    }
+    throw new TypeError('不支援的 Plist 資料類型');
+  }
+
+  function makeBinaryPlist(root) {
+    const objects = [];
+    function add(value) {
+      const index = objects.length;
+      objects.push(null);
+      if (Array.isArray(value)) {
+        const refs = value.map(add);
+        objects[index] = { kind: 'array', refs };
+      } else if (value && typeof value === 'object') {
+        const entries = Object.entries(value);
+        const keyRefs = entries.map(([key]) => add(String(key)));
+        const valueRefs = entries.map(([, val]) => add(val));
+        objects[index] = { kind: 'dict', keyRefs, valueRefs };
+      } else {
+        objects[index] = { kind: 'raw', bytes: encodeObject(value) };
+      }
+      return index;
+    }
+
+    const topObject = add(root);
+    const refWidth = Math.max(1, Math.ceil(Math.log2(Math.max(2, objects.length)) / 8));
+    const encoded = objects.map(obj => {
+      if (obj.kind === 'raw') return obj.bytes;
+      if (obj.kind === 'array') {
+        return concat([lengthPrefix(0xa0, obj.refs.length), ...obj.refs.map(r => uintBytes(r, refWidth))]);
+      }
+      return concat([lengthPrefix(0xd0, obj.keyRefs.length), ...obj.keyRefs.map(r => uintBytes(r, refWidth)), ...obj.valueRefs.map(r => uintBytes(r, refWidth))]);
+    });
+
+    const header = encoder.encode('bplist00');
+    const offsets = [];
+    let cursor = header.length;
+    for (const bytes of encoded) { offsets.push(cursor); cursor += bytes.length; }
+    const offsetTableOffset = cursor;
+    const offsetWidth = Math.max(1, Math.ceil(Math.log2(Math.max(2, offsetTableOffset + 1)) / 8));
+    const offsetTable = concat(offsets.map(o => uintBytes(o, offsetWidth)));
+    const trailer = new Uint8Array(32);
+    trailer[6] = offsetWidth;
+    trailer[7] = refWidth;
+    trailer.set(uintBytes(objects.length, 8), 8);
+    trailer.set(uintBytes(topObject, 8), 16);
+    trailer.set(uintBytes(offsetTableOffset, 8), 24);
+    return concat([header, ...encoded, offsetTable, trailer]);
+  }
+
+  function setStatus(message, error = false) {
+    const el = $('status');
+    el.textContent = message;
+    el.className = 'status' + (error ? ' error' : '');
+    el.style.display = 'block';
+  }
+
+  $('generate').addEventListener('click', () => {
+    const bundleID = $('bundle').value.trim();
+    const appName = $('appname').value.trim() || bundleID;
+    const shortcutName = $('shortcutname').value.trim() || '打開App';
+
+    if (!/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(bundleID)) {
+      setStatus('Bundle ID 格式不正確。請輸入類似 com.example.app 的識別碼。', true);
+      $('bundle').focus();
+      return;
+    }
+
+    const action = {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.openapp',
+      WFWorkflowActionParameters: {
+        WFAppIdentifier: bundleID,
+        WFSelectedApp: { BundleIdentifier: bundleID, Name: appName },
+        WFAppName: appName,
+        UUID: (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+          const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+        }))
+      }
+    };
+
+    const workflow = {
+      WFWorkflowActions: [action],
+      WFWorkflowClientVersion: '2607.1.3',
+      WFWorkflowMinimumClientVersion: 900,
+      WFWorkflowMinimumClientVersionString: '900',
+      WFWorkflowIcon: { WFWorkflowIconStartColor: 4282601983, WFWorkflowIconGlyphNumber: 59511 },
+      WFWorkflowImportQuestions: [],
+      WFWorkflowInputContentItemClasses: [],
+      WFWorkflowOutputContentItemClasses: [],
+      WFWorkflowHasOutputFallback: false,
+      WFWorkflowTypes: [],
+      WFWorkflowHasShortcutInputVariables: false,
+      WFQuickActionSurfaces: []
+    };
+
+    try {
+      const bytes = makeBinaryPlist(workflow);
+      const blob = new Blob([bytes], { type: 'application/x-shortcut' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = shortcutName.replace(/[\\/:*?"<>|]/g, '_').replace(/\.shortcut$/i, '') + '.shortcut';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setStatus('已產生下載檔案。注意：這是未簽署的 Binary Plist，並非 AEA1 簽署檔。');
+    } catch (err) {
+      setStatus('產生失敗：' + (err && err.message ? err.message : String(err)), true);
+    }
+  });
+})();
+</script>
+</body>
+</html>
